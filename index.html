@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dynamic Sundrop Stock Report</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+body{
+font-family:Arial;
+margin:15px;
+background:#f4f6f9;
+}
+
+h1{
+text-align:center;
+color:#003366;
+}
+
+.search-box{
+display:flex;
+flex-wrap:wrap;
+gap:10px;
+margin-bottom:15px;
+}
+
+input,button{
+padding:10px;
+font-size:14px;
+}
+
+button{
+cursor:pointer;
+background:#003366;
+color:white;
+border:none;
+}
+
+.report{
+background:white;
+padding:10px;
+border:2px solid #000;
+}
+
+#dealerTitle{
+text-align:center;
+font-size:28px;
+font-weight:bold;
+color:#003366;
+margin:10px;
+}
+
+.summary{
+font-size:18px;
+font-weight:bold;
+margin:10px 0;
+}
+
+table{
+width:100%;
+border-collapse:collapse;
+background:white;
+}
+
+table,th,td{
+border:1px solid #000;
+}
+
+th{
+background:#003366;
+color:white;
+padding:8px;
+}
+
+td{
+padding:6px;
+text-align:center;
+}
+
+.red{
+color:red;
+font-weight:bold;
+}
+
+.totalbox{
+margin-top:10px;
+padding:10px;
+border:2px solid #000;
+font-weight:bold;
+font-size:18px;
+}
+</style>
+</head>
+<body>
+
+<h1>DYNAMIC SUNDROP STOCK REPORT</h1>
+
+<div class="search-box">
+<input type="text" id="dealerSearch" placeholder="Dealer Search">
+<input type="text" id="skuSearch" placeholder="SKU Search">
+<button onclick="sortAgeing()">Sort Ageing Days</button>
+<button onclick="exportPDF()">Export PDF</button>
+<button onclick="exportJPG()">Export JPG</button>
+</div>
+
+<div id="reportArea" class="report">
+
+<div id="dealerTitle">ALL DEALERS</div>
+
+<div class="summary">
+Outstanding : ₹ <span id="outstandingValue">0</span>
+</div>
+
+<table id="reportTable">
+<thead>
+<tr>
+<th>SR NO.</th>
+<th>IMEI NO.</th>
+<th>SKU NAME</th>
+<th>AMOUNT</th>
+<th>DELAR NAME</th>
+<th>INVOICE NO.</th>
+<th>INVOICE DATE</th>
+<th>STOCK AEGING DAYS</th>
+<th>OUTSATDING</th>
+<th>NET AMOUNT</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+
+<div class="totalbox">
+Total Amount : ₹ <span id="totalAmount">0</span><br>
+Total Outstanding : ₹ <span id="totalOutstanding">0</span><br>
+Net Amount : ₹ <span id="netAmount">0</span>
+</div>
+
+</div>
+
+<script>
+
+const CSV_URL =
+"https://docs.google.com/spreadsheets/d/e/2PACX-1vRLuLf-qSrrsxxASQViZBa1j9E38qM7Nvf3UCjYt9yZGL5ETPt8S8s83Ko82zf-6DwRHKasopD1AqAX/pub?gid=0&single=true&output=csv";
+
+let allData=[];
+
+function excelDateToJSDate(serial){
+if(!serial) return "";
+let utc_days=Math.floor(serial-25569);
+let utc_value=utc_days*86400;
+let date_info=new Date(utc_value*1000);
+return date_info.toLocaleDateString('en-GB');
+}
+
+function loadData(){
+
+Papa.parse(CSV_URL,{
+download:true,
+header:true,
+skipEmptyLines:true,
+
+complete:function(results){
+
+allData=results.data;
+renderTable(allData);
+
+}
+});
+
+}
+
+function renderTable(data){
+
+let dealer=document.getElementById("dealerSearch").value.toLowerCase();
+let sku=document.getElementById("skuSearch").value.toLowerCase();
+
+let tbody=document.querySelector("#reportTable tbody");
+
+tbody.innerHTML="";
+
+let totalAmount=0;
+let totalOutstanding=0;
+
+let filtered=data.filter(row=>{
+
+let dealerMatch=(row["DELAR NAME"]||"").toLowerCase().includes(dealer);
+let skuMatch=(row["SKU NAME"]||"").toLowerCase().includes(sku);
+
+return dealerMatch && skuMatch;
+
+});
+
+let dealerOutstandingShown={};
+
+filtered.forEach((row,index)=>{
+
+let amount=parseFloat(row["AMOUNT"])||0;
+let outstanding=parseFloat(row["OUTSATDING"])||0;
+
+totalAmount+=amount;
+
+if(!dealerOutstandingShown[row["DELAR NAME"]]){
+totalOutstanding+=outstanding;
+dealerOutstandingShown[row["DELAR NAME"]]=true;
+}
+
+let net=amount-outstanding;
+
+let ageing=parseInt(row["STOCK AEGING DAYS"])||0;
+
+let tr=document.createElement("tr");
+
+tr.innerHTML=`
+<td>${index+1}</td>
+<td>${row["IMEI NO."]||""}</td>
+<td>${row["SKU NAME"]||""}</td>
+<td>${amount.toLocaleString()}</td>
+<td>${row["DELAR NAME"]||""}</td>
+<td>${row["INVOICE NO."]||""}</td>
+<td>${excelDateToJSDate(row["INVOICE DATE"])}</td>
+<td class="${ageing>45?'red':''}">${ageing}</td>
+<td>${outstanding}</td>
+<td>${net.toLocaleString()}</td>
+`;
+
+tbody.appendChild(tr);
+
+});
+
+document.getElementById("totalAmount").innerText=
+totalAmount.toLocaleString();
+
+document.getElementById("totalOutstanding").innerText=
+totalOutstanding.toLocaleString();
+
+document.getElementById("netAmount").innerText=
+(totalAmount-totalOutstanding).toLocaleString();
+
+if(dealer){
+let first=filtered[0];
+if(first){
+
+document.getElementById("dealerTitle").innerText=
+first["DELAR NAME"];
+
+document.getElementById("outstandingValue").innerText=
+(parseFloat(first["OUTSATDING"])||0).toLocaleString();
+
+}
+}else{
+
+document.getElementById("dealerTitle").innerText=
+"ALL DEALERS";
+
+document.getElementById("outstandingValue").innerText=
+totalOutstanding.toLocaleString();
+
+}
+
+}
+
+document.getElementById("dealerSearch")
+.addEventListener("input",()=>renderTable(allData));
+
+document.getElementById("skuSearch")
+.addEventListener("input",()=>renderTable(allData));
+
+function sortAgeing(){
+
+allData.sort((a,b)=>
+(parseInt(b["STOCK AEGING DAYS"])||0)-
+(parseInt(a["STOCK AEGING DAYS"])||0)
+);
+
+renderTable(allData);
+
+}
+
+async function exportPDF(){
+
+const {jsPDF}=window.jspdf;
+
+let canvas=await html2canvas(
+document.getElementById("reportArea")
+);
+
+let img=canvas.toDataURL("image/png");
+
+let pdf=new jsPDF('p','mm','a4');
+
+let width=190;
+let height=(canvas.height*width)/canvas.width;
+
+pdf.addImage(img,'PNG',10,10,width,height);
+
+pdf.save("Stock_Report.pdf");
+
+}
+
+async function exportJPG(){
+
+let canvas=await html2canvas(
+document.getElementById("reportArea")
+);
+
+let link=document.createElement("a");
+
+link.download="Stock_Report.jpg";
+
+link.href=canvas.toDataURL("image/jpeg");
+
+link.click();
+
+}
+
+loadData();
+
+</script>
+
+</body>
+</html>
